@@ -1,0 +1,249 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Launch film</title>
+<style>
+  :root {
+    --font: -apple-system, BlinkMacSystemFont, "SF Pro Display", "Inter", sans-serif;
+    --mono: ui-monospace, "SF Mono", Menlo, monospace;
+    --gold: #F5B731;
+    --green: #30D158;
+    --alert: #FF6B5E;
+    --ink: #0A0A0C;
+    --win: #0D0F14;
+    --line: #222633;
+    --text: #ECEEF3;
+    --dim: #8B90A0;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; overflow: hidden; background: var(--ink); }
+  body { font-family: var(--font); color: var(--text); -webkit-font-smoothing: antialiased; }
+
+  /* Fixed 1920x1080 stage. film.js scales it to fit the viewport, so every size below is in film pixels. */
+  #stage { position: absolute; left: 0; top: 0; width: 1920px; height: 1080px; overflow: hidden; background: var(--ink); transform-origin: 0 0; }
+  #stage > *, #zoom > * { position: absolute; }
+
+  /* ---------------------------------------------------------------- menu bar */
+  #menubar { left: 0; top: 0; width: 1920px; height: 32px; z-index: 60; font-size: 14.5px; line-height: 32px; }
+  #menubar .bar { position: absolute; inset: 0; background: rgba(24, 25, 32, 0.94); border-bottom: 1px solid rgba(255, 255, 255, 0.05); }
+  #menubar .left { position: absolute; left: 22px; top: 0; display: flex; gap: 22px; color: rgba(236, 238, 243, 0.5); }
+  #menubar .left b { color: rgba(236, 238, 243, 0.92); font-weight: 650; }
+  #menubar .right { position: absolute; right: 22px; top: 0; color: rgba(236, 238, 243, 0.82); font-variant-numeric: tabular-nums; }
+  #notch { position: absolute; left: 855px; top: 0; width: 210px; height: 32px; background: #000; border-radius: 0 0 11px 11px; }
+  #lens { position: absolute; left: 98px; top: 9px; width: 14px; height: 14px; border-radius: 50%;
+    background: radial-gradient(circle at 38% 34%, #3a4a66 0%, #131722 42%, #05060a 70%); box-shadow: 0 0 0 1.5px #1b1e27; }
+  #led { position: absolute; left: 124px; top: 13px; width: 6px; height: 6px; border-radius: 50%; background: var(--green); }
+
+  /* ------------------------------------------------------------- zoom window */
+  #zoom { left: 0; top: 0; width: 1920px; height: 1080px; background: var(--win); transform-origin: 50% 46%; }
+  #tiles-bg, #tiles-ui, #reactions { left: 0; top: 0; width: 1920px; height: 1080px; }
+  #tiles-bg { z-index: 1; }
+  #gl { left: 0; top: 0; width: 1920px; height: 1080px; z-index: 2; display: block; }
+  #tiles-ui { z-index: 3; }
+  #reactions { z-index: 4; pointer-events: none; }
+
+  .tile-bg { position: absolute; }
+  .tile-bg.vig { background: radial-gradient(ellipse 62% 92% at 38% 42%, #3d4860 0%, #252d3d 44%, #10131b 100%); }
+  .tile-bg.clown { background: radial-gradient(ellipse 60% 96% at 37% 44%, #1f4d59 0%, #1b3046 40%, #221636 76%, #130d20 100%); }
+  .tile-bg.exec { background: radial-gradient(ellipse 84% 92% at 50% 42%, #474c57 0%, #2b2e36 50%, #14161a 100%); }
+
+  /* The frame sits over the canvas: its spread shadow squares off nothing and rounds the tile corners. */
+  .tile { position: absolute; border-radius: 12px; border: 1px solid var(--line); box-shadow: 0 0 0 7px var(--win); }
+  .tile .ring { position: absolute; inset: -1px; border-radius: 12px; border: 2.5px solid var(--green); box-shadow: 0 0 18px rgba(48, 209, 88, 0.28); opacity: 0; }
+  .tag { position: absolute; left: 12px; bottom: 12px; padding: 5px 11px 6px; border-radius: 7px; background: rgba(7, 8, 11, 0.66);
+    font-size: 15px; font-weight: 600; letter-spacing: -0.005em; white-space: nowrap; }
+  .tag span { color: rgba(236, 238, 243, 0.58); font-weight: 500; }
+
+  .bubble { position: absolute; left: 590px; bottom: 26px; max-width: 432px; padding: 13px 22px 15px; border-radius: 22px;
+    background: #F4F5F8; color: #0B0C10; font-size: 30px; line-height: 1.16; font-weight: 650; letter-spacing: -0.018em;
+    text-wrap: balance; box-shadow: 0 12px 32px rgba(0, 0, 0, 0.5); transform-origin: 0 60%; opacity: 0; }
+  .bubble::before { content: ""; position: absolute; left: -8px; top: 50%; width: 22px; height: 22px; margin-top: -11px;
+    background: inherit; border-radius: 4px; transform: rotate(45deg); }
+  .bubble span { position: relative; }
+  .thought { position: absolute; left: 600px; top: 252px; padding: 11px 20px 13px; border-radius: 20px; white-space: nowrap;
+    background: rgba(18, 21, 29, 0.9); border: 1.5px dashed rgba(255, 255, 255, 0.42); color: #fff;
+    font-size: 25px; font-weight: 600; font-style: italic; letter-spacing: -0.012em; transform-origin: 0 50%; opacity: 0; }
+  .thought i { position: absolute; border-radius: 50%; background: rgba(18, 21, 29, 0.9); border: 1.5px dashed rgba(255, 255, 255, 0.42); }
+  .thought i:nth-child(1) { left: -22px; top: 50%; width: 13px; height: 13px; }
+  .thought i:nth-child(2) { left: -38px; top: 74%; width: 8px; height: 8px; }
+
+  .shout { position: absolute; right: 26px; top: 40px; padding: 15px 24px 17px; border-radius: 18px; background: #FFD23F; color: #170B1D;
+    border: 3px solid #170B1D; box-shadow: 7px 8px 0 #170B1D; font-size: 31px; line-height: 1.14; font-weight: 850; letter-spacing: -0.012em;
+    white-space: nowrap; transform-origin: 0 70%; opacity: 0; }
+  .shout::before { content: ""; position: absolute; left: -15px; top: 58%; width: 26px; height: 26px; background: #FFD23F;
+    border-left: 3px solid #170B1D; border-bottom: 3px solid #170B1D; transform: rotate(45deg) skew(12deg, 12deg); }
+
+  #eyecue { position: absolute; left: 0; top: 0; opacity: 0; }
+  #eyecue svg { position: absolute; overflow: visible; }
+  #eyecue .lbl { position: absolute; font: 600 12px/1 var(--mono); letter-spacing: 0.12em; text-transform: uppercase; color: var(--alert); white-space: nowrap; }
+
+  .react { position: absolute; font-size: 38px; line-height: 1; opacity: 0; will-change: transform, opacity; }
+
+  /* ------------------------------------------------------------------- chat */
+  #chat { left: 1552px; top: 32px; width: 368px; height: 1048px; z-index: 5; background: #0F1117; border-left: 1px solid #1B1E29; }
+  #chat header { height: 66px; padding: 14px 20px 0; border-bottom: 1px solid #1B1E29; }
+  #chat h1 { margin: 0; font-size: 17px; font-weight: 650; letter-spacing: -0.012em; }
+  #chat .live { margin-top: 7px; font: 600 11px/1 var(--mono); letter-spacing: 0.14em; color: var(--dim); display: flex; align-items: center; gap: 7px; }
+  #chat .live i { width: 6px; height: 6px; border-radius: 50%; background: var(--alert); }
+  #msgs { padding: 18px 16px 0; }
+  .msg { margin-bottom: 14px; padding: 11px 14px 13px; border-radius: 14px; background: #171A23; opacity: 0; transform-origin: 0 0; }
+  .msg .who { font-size: 13.5px; font-weight: 600; color: #9AA0B2; display: flex; align-items: center; gap: 7px; }
+  .msg .who i { width: 8px; height: 8px; border-radius: 50%; }
+  .msg .txt { margin-top: 5px; font-size: 21px; line-height: 1.27; font-weight: 520; letter-spacing: -0.012em; }
+  .msg.dm { background: #1A1D29; border: 1px solid #2E3446; box-shadow: 0 10px 28px rgba(0, 0, 0, 0.45); }
+  .msg.dm .who em { font-style: normal; margin-left: auto; font: 600 10.5px/1 var(--mono); letter-spacing: 0.12em; color: #6F7588; }
+  #link { position: relative; display: inline-flex; align-items: center; gap: 9px; margin-top: 11px; padding: 8px 17px 9px 14px; border-radius: 999px;
+    border: 1.5px solid var(--gold); color: var(--gold); font-size: 21px; font-weight: 650; letter-spacing: -0.01em; }
+  #link svg { width: 17px; height: 17px; }
+  #ripple { position: absolute; left: 50%; top: 50%; width: 20px; height: 20px; margin: -10px 0 0 -10px; border-radius: 50%; border: 2px solid var(--gold); opacity: 0; }
+
+  /* ----------------------------------------------------------- control bar */
+  #controls { left: 0; top: 1026px; width: 1552px; height: 54px; z-index: 5; background: #0A0B10; border-top: 1px solid #191C26;
+    display: flex; align-items: center; justify-content: center; gap: 44px; color: #7F8596; }
+  #controls div { display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 10.5px; font-weight: 500; letter-spacing: 0.01em; }
+  #controls svg { width: 21px; height: 21px; fill: none; stroke: currentColor; stroke-width: 1.6; stroke-linecap: round; stroke-linejoin: round; }
+  #controls .leave { position: absolute; right: 28px; top: 13px; padding: 6px 16px 7px; border-radius: 8px; font-size: 13px; font-weight: 600;
+    color: #E2726B; background: rgba(226, 114, 107, 0.1); }
+
+  /* ----------------------------------------------------------- notes window */
+  #notes { left: 714px; top: 96px; width: 334px; z-index: 20; border-radius: 12px; overflow: hidden; opacity: 0; transform-origin: 50% 30%;
+    background: rgba(26, 28, 36, 0.82); backdrop-filter: blur(22px) saturate(1.3); -webkit-backdrop-filter: blur(22px) saturate(1.3);
+    border: 1px solid rgba(255, 255, 255, 0.13); box-shadow: 0 26px 60px rgba(0, 0, 0, 0.6); }
+  #notes .bar { height: 34px; display: flex; align-items: center; gap: 7px; padding: 0 12px; background: rgba(255, 255, 255, 0.045);
+    border-bottom: 1px solid rgba(255, 255, 255, 0.07); font-size: 13.5px; font-weight: 600; color: rgba(236, 238, 243, 0.8); }
+  #notes .bar i { width: 11px; height: 11px; border-radius: 50%; background: #454956; }
+  #notes .bar i:nth-child(1) { background: #FF5F57; } #notes .bar i:nth-child(2) { background: #FEBC2E; } #notes .bar i:nth-child(3) { background: #28C840; }
+  #notes .bar span { margin-left: 8px; }
+  #notes .body { padding: 14px 15px 16px; font: 500 19px/31px var(--mono); letter-spacing: -0.02em; color: rgba(236, 238, 243, 0.72); }
+  #notes .ln { position: relative; white-space: nowrap; }
+  #notes .ln .hl { position: absolute; left: -6px; top: 3px; height: 25px; width: 0; border-radius: 5px; background: rgba(255, 255, 255, 0.16); }
+  #notes .ln b { position: relative; font-weight: 500; }
+  #notes .gag { margin-top: 9px; padding-top: 9px; border-top: 1px dashed rgba(255, 255, 255, 0.16); color: var(--alert); font-weight: 600; }
+
+  /* ------------------------------------------------------------------ island */
+  /* Matches the shipping panel: black tint over blur, square top, 2.62 rows, progress along the floor. */
+  #island { left: 736px; top: -8px; width: 448px; height: 196px; z-index: 50; border-radius: 0 0 27px 27px; overflow: hidden;
+    background: rgba(10, 10, 11, 0.9); backdrop-filter: blur(26px) saturate(1.4); -webkit-backdrop-filter: blur(26px) saturate(1.4);
+    box-shadow: 0 16px 44px rgba(0, 0, 0, 0.55), inset 0 -1px 0 rgba(255, 255, 255, 0.07), inset 1px 0 0 rgba(255, 255, 255, 0.04), inset -1px 0 0 rgba(255, 255, 255, 0.04); }
+  #island .clip { position: absolute; left: 36px; top: 40px; width: 376px; height: 130px; overflow: hidden;
+    -webkit-mask-image: linear-gradient(to bottom, #000 0, #000 96px, transparent 128px); mask-image: linear-gradient(to bottom, #000 0, #000 96px, transparent 128px); }
+  #island .script { position: absolute; left: 0; top: 12px; width: 376px; }
+  #island .scroll { position: absolute; left: 0; top: 0; width: 376px; }
+  #island .line { position: absolute; left: 0; width: 376px; height: 49px; line-height: 49px; text-align: center; white-space: nowrap;
+    font-size: 34px; font-weight: 600; letter-spacing: -0.01em; color: #fff; }
+  #island .line span { display: inline-block; }
+  #island .marker { position: absolute; left: 0; top: 0; height: 3px; border-radius: 1.5px; background: var(--gold); opacity: 0; }
+  #island .track { position: absolute; left: 36px; width: 376px; height: 3px; border-radius: 1.5px; background: rgba(255, 255, 255, 0.13); }
+  #island .fill { height: 3px; width: 0; border-radius: 1.5px; background: var(--gold); opacity: 0.92; }
+  #island .dot { position: absolute; right: 15px; top: 53px; width: 6px; height: 6px; border-radius: 50%; background: var(--green); }
+
+  #badge { left: 0; top: 199px; z-index: 49; display: flex; align-items: center; gap: 8px; padding: 6px 13px 7px 11px; border-radius: 999px; overflow: hidden;
+    background: rgba(14, 15, 19, 0.9); border: 1px solid rgba(255, 255, 255, 0.17); color: rgba(236, 238, 243, 0.92);
+    font-size: 15px; font-weight: 600; letter-spacing: -0.005em; white-space: nowrap; opacity: 0; box-shadow: 0 8px 22px rgba(0, 0, 0, 0.45); }
+  #badge svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+  #badge .gleam { position: absolute; top: 0; left: 0; width: 60px; height: 100%; opacity: 0;
+    background: linear-gradient(100deg, transparent 0%, rgba(255, 255, 255, 0.5) 50%, transparent 100%); }
+
+  /* ---------------------------------------------------------------- end card */
+  #endcard { left: 0; top: 0; width: 1920px; height: 1080px; z-index: 40; opacity: 0; text-align: center; pointer-events: none; }
+  #endcard > * { position: absolute; left: 0; width: 1920px; }
+  #endcard .glow { top: 250px; height: 560px; background: radial-gradient(ellipse 34% 48% at 50% 50%, rgba(255, 255, 255, 0.085) 0%, rgba(245, 183, 49, 0.028) 46%, transparent 72%); }
+  #endcard .word { top: 392px; font-size: 176px; line-height: 1; font-weight: 700; letter-spacing: -0.048em; color: #fff; }
+  #endcard .sub { top: 606px; font-size: 31px; font-weight: 500; letter-spacing: -0.014em; color: #A9ADB8; }
+  #endcard .pills { top: 688px; display: flex; justify-content: center; gap: 12px; }
+  #endcard .pills span { padding: 8px 18px 9px; border-radius: 999px; border: 1px solid rgba(255, 255, 255, 0.2); color: #CDD0D8; font-size: 17px; font-weight: 550; letter-spacing: -0.005em; }
+  #endcard .url { top: 976px; font-size: 23px; font-weight: 550; letter-spacing: 0.01em; color: #8B8F9A; }
+
+  #cursor { left: 0; top: 0; z-index: 70; opacity: 0; transform-origin: 3px 3px; filter: drop-shadow(0 3px 5px rgba(0, 0, 0, 0.5)); }
+  #cursor svg { display: block; }
+
+  #err { position: fixed; left: 8px; bottom: 8px; z-index: 99; font: 12px/1.3 var(--mono); color: #ff8a80; background: #000; padding: 4px 8px; display: none; white-space: pre-wrap; max-width: 90vw; }
+</style>
+<script>
+  window.__waitForReady = true;
+  // A load error still releases the renderer, with the message on screen instead of a silent blank frame.
+  const showErr = (m) => { const e = document.getElementById("err"); if (e) { e.style.display = "block"; e.textContent += m + "\n"; } window.__ready = true; };
+  window.addEventListener("error", (e) => showErr("ERROR: " + (e.message || e.target?.src || e)));
+  window.addEventListener("unhandledrejection", (e) => showErr("REJECTION: " + (e.reason?.stack || e.reason)));
+</script>
+<script type="importmap">
+{
+  "imports": {
+    "three": "./node_modules/three/build/three.module.js",
+    "three/addons/": "./node_modules/three/examples/jsm/"
+  }
+}
+</script>
+</head>
+<body>
+<div id="stage">
+  <div id="zoom">
+    <div id="tiles-bg"></div>
+    <canvas id="gl"></canvas>
+    <div id="tiles-ui"></div>
+    <div id="reactions"></div>
+
+    <aside id="chat">
+      <header>
+        <h1>Q4 P&amp;L Board Review</h1>
+        <div class="live"><i></i>FY26 Q4 · LIVE</div>
+      </header>
+      <div id="msgs"></div>
+    </aside>
+
+    <footer id="controls">
+      <div><svg viewBox="0 0 24 24"><rect x="9" y="3" width="6" height="12" rx="3"/><path d="M5 11a7 7 0 0 0 14 0M12 18v3"/></svg>Mute</div>
+      <div><svg viewBox="0 0 24 24"><rect x="3" y="6" width="13" height="12" rx="2.5"/><path d="M16 10.5l5-3v9l-5-3z"/></svg>Video</div>
+      <div><svg viewBox="0 0 24 24"><rect x="3" y="4" width="18" height="13" rx="2"/><path d="M12 14V8m-3 3l3-3 3 3M8 21h8"/></svg>Share</div>
+      <div><svg viewBox="0 0 24 24"><circle cx="9" cy="8" r="3.2"/><path d="M3 20a6 6 0 0 1 12 0"/><circle cx="17.5" cy="9" r="2.4"/><path d="M17 14.3a5 5 0 0 1 4 5.2"/></svg>Participants</div>
+      <div><svg viewBox="0 0 24 24"><path d="M4 5h16v11H9l-5 4z"/></svg>Chat</div>
+      <span class="leave">Leave</span>
+    </footer>
+  </div>
+
+  <div id="notes">
+    <div class="bar"><i></i><i></i><i></i><span>Q4_Notes.txt</span></div>
+    <div class="body">
+      <div class="ln"><div class="hl"></div><b>Revenue grew 38% YoY</b></div>
+      <div class="ln"><div class="hl"></div><b>while OpEx held flat at</b></div>
+      <div class="ln"><div class="hl"></div><b>$9.1M. Net margin up...</b></div>
+      <div class="ln gag">!! don't LOOK like you're<br>   reading this !!</div>
+    </div>
+  </div>
+
+  <div id="endcard">
+    <div class="glow"></div>
+    <div class="word" data-brand="name"></div>
+    <div class="sub">Voice-driven teleprompter. Pinned to your camera.</div>
+    <div class="pills"><span>Hidden from Zoom</span><span>On-device ASR</span><span>macOS</span></div>
+    <div class="url" data-brand="url"></div>
+  </div>
+
+  <div id="island">
+    <div class="clip"></div>
+    <div class="track"><div class="fill"></div></div>
+    <div class="dot"></div>
+  </div>
+  <div id="badge">
+    <svg viewBox="0 0 24 24"><path d="M3 12s3.4-6 9-6 9 6 9 6-3.4 6-9 6-9-6-9-6z"/><circle cx="12" cy="12" r="2.6"/><path d="M4 4l16 16"/></svg>
+    Hidden from Zoom
+    <div class="gleam"></div>
+  </div>
+
+  <header id="menubar">
+    <div class="bar"></div>
+    <div class="left"><b>Zoom</b><span>Meeting</span><span>View</span><span>Window</span></div>
+    <div class="right">4:58 PM</div>
+    <div id="notch"><div id="lens"></div><div id="led"></div></div>
+  </header>
+
+  <div id="cursor">
+    <svg width="30" height="44" viewBox="0 0 30 44"><path d="M3 3v32l8.2-7.4 5.6 13.2 5.2-2.2-5.6-13h11.2z" fill="#0B0B0D" stroke="#fff" stroke-width="2.2" stroke-linejoin="round"/></svg>
+  </div>
+</div>
+<div id="err"></div>
+<script type="module" src="./film.js"></script>
+</body>
+</html>

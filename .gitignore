@@ -1,0 +1,8 @@
+.DS_Store
+.cache/
+.build.*
+.test.*
+*.app/
+*.zip
+launch-film/node_modules/
+launch-film/renders/*.mp4

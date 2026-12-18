@@ -1,0 +1,8 @@
+{
+  "name": "eyeline-launch-film",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "three": "^0.174.0"
+  }
+}
